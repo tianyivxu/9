@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+<title>几何格斗 - Low Poly Fighting</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#0a0a18;font-family:'Arial',sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100vw;height:100vh}
+
+#hud{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10}
+.hp-wrap{position:absolute;top:2.5%;width:36%}
+#pWrap{left:2.5%}
+#eWrap{right:2.5%}
+.hp-bar{height:22px;background:rgba(0,0,0,0.65);border-radius:11px;overflow:hidden;border:2px solid rgba(255,255,255,0.2);position:relative}
+.hp-fill{height:100%;border-radius:9px;transition:width 0.35s cubic-bezier(.4,0,.2,1)}
+#pFill{background:linear-gradient(90deg,#00ff88,#33ffaa);box-shadow:0 0 10px rgba(0,255,136,0.3)}
+#eFill{background:linear-gradient(270deg,#ff3355,#ff7788);box-shadow:0 0 10px rgba(255,51,85,0.3)}
+.hp-name{font-size:11px;font-weight:700;color:rgba(255,255,255,0.75);margin-bottom:4px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+#comboPop{position:absolute;top:16%;left:50%;transform:translateX(-50%);font-size:34px;font-weight:900;color:#FFD700;text-shadow:0 0 18px rgba(255,215,0,.7);opacity:0;z-index:20;pointer-events:none;white-space:nowrap;transition:opacity .2s}
+#comboPop.show{opacity:1}
+#announce{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);font-size:min(10vw,52px);font-weight:900;text-align:center;pointer-events:none;z-index:30;opacity:0;transition:opacity .4s;text-shadow:0 0 30px rgba(255,100,100,.7),0 3px 6px rgba(0,0,0,.9)}
+#announce.show{opacity:1;animation:announceIn .55s cubic-bezier(.2,.8,.3,1.2)}
+@keyframes announceIn{0%{transform:translate(-50%,-50%) scale(.4);opacity:0}65%{transform:translate(-50%,-50%) scale(1.12)}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+
+#tutorial{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(8,8,24,.96),rgba(4,4,16,.98));z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+#tutorial.hidden{opacity:0;pointer-events:none;transition:opacity .6s}
+#tutorial h1{font-size:clamp(28px,6vw,50px);margin-bottom:8px;background:linear-gradient(135deg,#FFD700,#FF7A00);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+#tutorial .sub{font-size:clamp(12px,2vw,15px);color:rgba(255,255,255,.45);margin-bottom:28px}
+.steps{display:flex;flex-direction:column;gap:12px;margin-bottom:32px;width:min(90%,320px)}
+.step{display:flex;align-items:center;gap:12px;padding:11px 16px;background:rgba(255,255,255,.05);border-radius:11px;border:1px solid rgba(255,255,255,.08);font-size:clamp(12px,2vw,15px)}
+.step .icon{font-size:24px;width:40px;text-align:center;flex-shrink:0}
+.step b{color:#FFD700}
+#startBtn{padding:14px 48px;font-size:clamp(16px,2.8vw,22px);background:linear-gradient(135deg,#FFD700,#FF5E00);border:none;border-radius:36px;color:#0a0a18;font-weight:900;cursor:pointer;box-shadow:0 0 30px rgba(255,215,0,.35);transition:transform .18s,box-shadow .18s}
+#startBtn:hover{transform:scale(1.05);box-shadow:0 0 50px rgba(255,215,0,.55)}
+#startBtn:active{transform:scale(.96)}
+
+#screenFlash{position:absolute;inset:0;pointer-events:none;z-index:22;opacity:0;transition:opacity .07s}
+.hit-text{position:absolute;pointer-events:none;z-index:25;font-weight:900;font-size:30px;animation:hitFloat .9s cubic-bezier(.2,.8,.2,1)forwards}
+@keyframes hitFloat{0%{opacity:1;transform:translateY(0) scale(.9)}50%{opacity:1;transform:translateY(-45px) scale(1.15)}100%{opacity:0;transform:translateY(-85px) scale(.9)}}
+</style>
+</head>
+<body>
+
+<div id="tutorial">
+<h1>⚔️ 几何格斗 ⚔️</h1>
+<div class="sub">Low Poly Fighting Game</div>
+<div class="steps">
+<div class="step"><div class="icon">👊</div>快速<b>点击/ Tap</b> 出拳</div>
+<div class="step"><div class="icon">💨</div><b>滑动/ Swipe</b> 方向闪避</div>
+<div class="step"><div class="icon">🛡️</div><b>长按/ Hold</b> 防御（减伤80%）</div>
+<div class="step"><div class="icon">🔥</div>连续命中触发<b>连招加成</b></div>
+<div class="step"><div class="icon">🏆</div>打空对方血量条<b>获胜</b></div>
+</div>
+<button id="startBtn">开始格斗！FIGHT!</button>
+</div>
+
+<div id="hud">
+<div class="hp-wrap" id="pWrap">
+<div class="hp-name">玩家 PLAYER</div>
+<div class="hp-bar"><div class="hp-fill" id="pFill" style="width:100%"></div></div>
+</div>
+<div class="hp-wrap" id="eWrap">
+<div class="hp-name" style="text-align:right">敌人 ENEMY</div>
+<div class="hp-bar"><div class="hp-fill" id="eFill" style="width:100%"></div></div>
+</div>
+<div id="comboPop"></div>
+<div id="announce"></div>
+</div>
+<div id="screenFlash"></div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+
+// ==================== AUDIO ====================
+const AudioSys = (() => {
+    let ctx = null;
+    const init = () => { if (ctx) return; ctx = new (window.AudioContext || window.webkitAudioContext)(); };
+
+    const play = (type, p1) => {
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        if (type === 'punch') {
+            const i = Math.min(p1 || 1, 2);
+            // 主冲击
+            const o1 = ctx.createOscillator(), g1 = ctx.createGain();
+            o1.type = 'sawtooth';
+            o1.frequency.setValueAtTime(110 * i, t);
+            o1.frequency.exponentialRampToValueAtTime(35, t + 0.2);
+            g1.gain.setValueAtTime(0.3 * i, t);
+            g1.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            o1.connect(g1).connect(ctx.destination); o1.start(); o1.stop(t + 0.22);
+            // 撕裂
+            const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+            o2.type = 'square';
+            o2.frequency.setValueAtTime(1600 + Math.random() * 1200, t);
+            g2.gain.setValueAtTime(0.09, t);
+            g2.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+            o2.connect(g2).connect(ctx.destination); o2.start(); o2.stop(t + 0.08);
+            // 低频
+            const o3 = ctx.createOscillator(), g3 = ctx.createGain();
+            o3.type = 'sine';
+            o3.frequency.setValueAtTime(50, t);
+            o3.frequency.exponentialRampToValueAtTime(25, t + 0.13);
+            g3.gain.setValueAtTime(0.22, t);
+            g3.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+            o3.connect(g3).connect(ctx.destination); o3.start(); o3.stop(t + 0.15);
+        }
+        if (type === 'dodge') {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(550, t);
+            o.frequency.exponentialRampToValueAtTime(2200, t + 0.09);
+            o.frequency.exponentialRampToValueAtTime(280, t + 0.22);
+            g.gain.setValueAtTime(0.16, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+            o.connect(g).connect(ctx.destination); o.start(); o.stop(t + 0.25);
+        }
+        if (type === 'block') {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(160, t);
+            o.frequency.exponentialRampToValueAtTime(55, t + 0.22);
+            g.gain.setValueAtTime(0.28, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+            o.connect(g).connect(ctx.destination); o.start(); o.stop(t + 0.25);
+            // 叮
+            const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+            o2.type = 'sine'; o2.frequency.setValueAtTime(1200, t);
+            g2.gain.setValueAtTime(0.07, t);
+            g2.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+            o2.connect(g2).connect(ctx.destination); o2.start(); o2.stop(t + 0.1);
+        }
+        if (type === 'combo') {
+            const f = 360 + (p1 || 1) * 110;
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'square';
+            o.frequency.setValueAtTime(f, t);
+            o.frequency.setValueAtTime(f * 1.35, t + 0.035);
+            g.gain.setValueAtTime(0.11, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+            o.connect(g).connect(ctx.destination); o.start(); o.stop(t + 0.11);
+        }
+        if (type === 'victory') {
+            [523, 659, 784, 1047].forEach((f, i) => {
+                setTimeout(() => {
+                    const o = ctx.createOscillator(), g = ctx.createGain();
+                    o.type = 'square'; o.frequency.setValueAtTime(f, ctx.currentTime);
+                    g.gain.setValueAtTime(0.16, ctx.currentTime);
+                    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.25);
+                }, i * 130);
+            });
+        }
+        if (type === 'defeat') {
+            [360, 300, 240, 150].forEach((f, i) => {
+                setTimeout(() => {
+                    const o = ctx.createOscillator(), g = ctx.createGain();
+                    o.type = 'sawtooth'; o.frequency.setValueAtTime(f, ctx.currentTime);
+                    g.gain.setValueAtTime(0.11, ctx.currentTime);
+                    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+                    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.3);
+                }, i * 170);
+            });
+        }
+    };
+
+    // BGM
+    let bgmOn = false, bgmId = null, bgmStep = 0;
+    const bgmPatterns = [
+        { bass: [55,55,65,73,55,55,65,82], kick: [1,0,0,0,1,0,0,0], snare: [0,0,1,0,0,0,1,0], hihat: [1,1,1,0,1,1,0,1] },
+        { bass: [55,55,73,82,55,65,73,82], kick: [1,0,0,0,1,0,0,0], snare: [0,0,1,0,0,0,1,0], hihat: [1,0,1,1,1,0,1,0] },
+    ];
+    const startBGM = () => {
+        if (!ctx || bgmOn) return;
+        bgmOn = true; bgmStep = 0;
+        bgmId = setInterval(() => {
+            if (!bgmOn) return;
+            const pat = bgmPatterns[Math.floor(bgmStep / 16) % bgmPatterns.length];
+            const i = bgmStep % 8;
+            const t = ctx.currentTime;
+            // Bass
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(pat.bass[i], t);
+            g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+            o.connect(g).connect(ctx.destination); o.start(); o.stop(t + 0.13);
+            // Kick
+            if (pat.kick[i]) {
+                const k = ctx.createOscillator(), kg = ctx.createGain();
+                k.type = 'sine'; k.frequency.setValueAtTime(150, t);
+                k.frequency.exponentialRampToValueAtTime(26, t + 0.09);
+                kg.gain.setValueAtTime(0.25, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+                k.connect(kg).connect(ctx.destination); k.start(); k.stop(t + 0.12);
+            }
+            // Snare
+            if (pat.snare[i]) {
+                const s = ctx.createOscillator(), sg = ctx.createGain();
+                s.type = 'triangle'; s.frequency.setValueAtTime(160, t);
+                s.frequency.exponentialRampToValueAtTime(85, t + 0.07);
+                sg.gain.setValueAtTime(0.12, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+                s.connect(sg).connect(ctx.destination); s.start(); s.stop(t + 0.09);
+            }
+            // Hi-hat
+            if (pat.hihat[i]) {
+                const buf = ctx.createBuffer(1, ctx.sampleRate * 0.022, ctx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let j = 0; j < d.length; j++) d[j] = (Math.random() * 2 - 1) * 0.22;
+                const ns = ctx.createBufferSource(), ng = ctx.createGain();
+                ns.buffer = buf;
+                ng.gain.setValueAtTime(0.055, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+                ns.connect(ng).connect(ctx.destination); ns.start();
+            }
+            bgmStep++;
+        }, 165);
+    };
+    const stopBGM = () => { bgmOn = false; if (bgmId) clearInterval(bgmId); };
+
+    return { init, play, startBGM, stopBGM };
+})();
+
+// ==================== FIGHTER ====================
+function createFighter(scene, color, isPlayer) {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: color, flatShading: true });
+    const shieldMat = new THREE.MeshLambertMaterial({ color: 0x3388ff, transparent: true, opacity: 0.6, flatShading: true });
+    const fistMat = new THREE.MeshLambertMaterial({ color: 0xff3333, flatShading: true });
+
+    // Helpers
+    function add(geo, px, py, pz, parent) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(px, py, pz);
+        (parent || group).add(m);
+        return m;
+    }
+
+    const parts = {};
+    // Head
+    parts.head = add(new THREE.OctahedronGeometry(0.3, 0), 0, 1.95, 0);
+    // Body
+    parts.body = add(new THREE.BoxGeometry(0.55, 0.85, 0.32), 0, 1.1, 0);
+    // Arms
+    parts.lArm = add(new THREE.CylinderGeometry(0.08, 0.1, 0.7, 6), -0.42, 1.2, 0);
+    parts.rArm = add(new THREE.CylinderGeometry(0.08, 0.1, 0.7, 6), 0.42, 1.2, 0);
+    // Legs
+    parts.lLeg = add(new THREE.CylinderGeometry(0.09, 0.07, 0.8, 6), -0.18, 0.4, 0);
+    parts.rLeg = add(new THREE.CylinderGeometry(0.09, 0.07, 0.8, 6), 0.18, 0.4, 0);
+    // Feet
+    parts.lFoot = add(new THREE.BoxGeometry(0.22, 0.12, 0.3), -0.18, 0.06, 0.02);
+    parts.rFoot = add(new THREE.BoxGeometry(0.22, 0.12, 0.3), 0.18, 0.06, 0.02);
+    // Fist
+    parts.fist = add(new THREE.OctahedronGeometry(0.15, 0), 0.42, 1.2, 0.4);
+    parts.fist.material = fistMat;
+    parts.fist.visible = false;
+    // Shield
+    parts.shield = add(new THREE.BoxGeometry(0.035, 0.85, 0.45), isPlayer ? 0.35 : -0.35, 1.1, 0);
+    parts.shield.material = shieldMat;
+    parts.shield.visible = false;
+
+    const origPos = new THREE.Vector3(isPlayer ? -3 : 3, 0, 0);
+    group.position.copy(origPos);
+
+    const f = {
+        group, parts, isPlayer,
+        hp: 100, maxHp: 100,
+        combo: 0, comboTmr: 0,
+        blocking: false, dodging: false, dodgeV: new THREE.Vector3(),
+        state: 'idle', tmr: 0,
+        origPos
+    };
+    scene.add(group);
+    return f;
+}
+
+function fighterPunch(f) {
+    if (f.state === 'punch' || f.state === 'hit') return 0;
+    f.state = 'punch'; f.tmr = 0;
+    f.combo++; f.comboTmr = 2.0;
+    return Math.min(6 + f.combo * 2.2, 26);
+}
+
+function fighterDodge(f, dx, dz) {
+    if (f.state === 'punch') return false;
+    f.state = 'dodge'; f.tmr = 0; f.dodging = true;
+    const len = Math.sqrt(dx * dx + dz * dz) || 1;
+    f.dodgeV.set((dx / len) * 0.16, 0, -(dz / len) * 0.16);
+    return true;
+}
+
+function fighterBlock(f, on) {
+    if (on) {
+        if (f.state === 'punch' || f.state === 'hit') return false;
+        f.state = 'block'; f.blocking = true; f.parts.shield.visible = true;
+    } else {
+        f.blocking = false; f.parts.shield.visible = false;
+        if (f.state === 'block') f.state = 'idle';
+    }
+    return true;
+}
+
+function fighterTakeDmg(f, dmg) {
+    if (f.blocking) { f.hp -= dmg * 0.2; f.state = 'hit'; f.tmr = 0; return dmg * 0.2; }
+    if (f.dodging) return 0;
+    f.hp -= dmg; f.combo = 0; f.comboTmr = 0; f.state = 'hit'; f.tmr = 0;
+    return dmg;
+}
+
+function fighterUpdate(f, dt) {
+    f.tmr += dt;
+    if (f.comboTmr > 0) { f.comboTmr -= dt; if (f.comboTmr <= 0) f.combo = 0; }
+
+    // Dodge movement
+    if (f.dodging) {
+        f.group.position.x += f.dodgeV.x;
+        f.group.position.z += f.dodgeV.y;
+        f.group.position.x = Math.max(-5, Math.min(5, f.group.position.x));
+        f.group.position.z = Math.max(-2.5, Math.min(2.5, f.group.position.z));
+        if (f.tmr > 0.4) { f.dodging = false; f.state = 'idle'; }
+    }
+    // Return to origin
+    if (!f.dodging && f.state !== 'dodge') {
+        f.group.position.x += (f.origPos.x - f.group.position.x) * 0.05;
+        f.group.position.z *= 0.93;
+    }
+
+    const t = f.tmr;
+    switch (f.state) {
+        case 'idle': {
+            const br = Math.sin(Date.now() * 0.003) * 0.02;
+            f.parts.head.position.y = 1.95 + br;
+            f.parts.body.position.y = 1.1 + br;
+            f.parts.rArm.rotation.z = -Math.sin(Date.now() * 0.004) * 0.07;
+            f.parts.lArm.rotation.z = Math.sin(Date.now() * 0.004) * 0.07;
+            f.parts.fist.visible = false;
+            break;
+        }
+        case 'punch': {
+            if (t < 0.11) {
+                const p = t / 0.11;
+                f.parts.rArm.rotation.x = -p * 1.7;
+                f.parts.fist.position.set(0.42 + p * 1.3, 1.2 - p * 0.22, 0.4 + p * 0.95);
+                f.parts.fist.visible = true;
+                f.group.position.z -= p * 0.12;
+            } else if (t < 0.26) {
+                const p = (t - 0.11) / 0.15;
+                f.parts.rArm.rotation.x = -1.7 + p * 1.7;
+                f.parts.fist.position.set(1.72 - p * 0.65, 0.98 + p * 0.18, 1.35);
+                f.parts.fist.visible = true;
+            } else {
+                f.state = 'idle'; f.parts.fist.visible = false; f.parts.rArm.rotation.x = 0;
+            }
+            break;
+        }
+        case 'dodge': {
+            const s = 1 - t / 0.4;
+            f.group.rotation.z = (f.isPlayer ? -1 : 1) * 0.22 * s;
+            break;
+        }
+        case 'block': {
+            f.parts.lArm.rotation.x = -0.65;
+            f.parts.rArm.rotation.x = -0.65;
+            f.group.position.z = 0.2;
+            break;
+        }
+        case 'hit': {
+            if (t < 0.32) {
+                const s = (1 - t / 0.32) * 0.05;
+                f.group.position.x += (Math.random() - 0.5) * s * 2;
+                f.group.rotation.x = -t / 0.32 * 0.22;
+            } else { f.state = 'idle'; f.group.rotation.x = 0; }
+            break;
+        }
+        case 'victory': {
+            const t2 = Date.now() * 0.004;
+            f.parts.rArm.rotation.x = Math.sin(t2) * 0.7 - 0.4;
+            f.parts.lArm.rotation.x = Math.sin(t2 + 1) * 0.7 - 0.4;
+            f.group.position.y = Math.sin(t2 * 0.5) * 0.06;
+            break;
+        }
+    }
+    // Face opponent
+    if (f.state !== 'hit') {
+        const target = f.isPlayer ? 0 : Math.PI;
+        f.group.rotation.y += (target - f.group.rotation.y) * 0.07;
+    }
+    f.hp = Math.max(0, Math.min(f.maxHp, f.hp));
+}
+
+// ==================== GAME ====================
+const Game = (() => {
+    let scene, cam, renderer;
+    let player, enemy;
+    let state = 'tutorial'; // tutorial, countdown, playing, roundEnd
+    let touchStart = null;
+    let longPressTimer = null;
+    let isLongPress = false;
+    let shakeAmount = 0;
+    let comboTimeout = null;
+
+    function init() {
+        const cv = document.getElementById('gameCanvas');
+        renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setClearColor(0x0a0a18);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        scene = new THREE.Scene();
+        scene.fog = new THREE.Fog(0x0a0a18, 7, 20);
+
+        cam = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
+        cam.position.set(0, 3.6, 9.2);
+        cam.lookAt(0, 0.7, 0);
+
+        // Lights
+        const amb = new THREE.AmbientLight(0x282840, 0.75);
+        scene.add(amb);
+
+        const dir = new THREE.DirectionalLight(0xffffff, 0.82);
+        dir.position.set(3.5, 8.5, 4.5);
+        dir.castShadow = true;
+        dir.shadow.mapSize.set(1024, 1024);
+        scene.add(dir);
+
+        // Accent spot
+        const spot = new THREE.SpotLight(0xff4422, 0.35, 22, Math.PI / 6.5, 0.55);
+        spot.position.set(0, 6.5, 0);
+        const spotTgt = new THREE.Object3D(); spotTgt.position.set(0, 0, 0);
+        spot.target = spotTgt;
+        scene.add(spot); scene.add(spotTgt);
+
+        // Ground
+        const gGeo = new THREE.PlaneGeometry(16, 12, 18, 12);
+        const va = gGeo.attributes.position.array;
+        for (let i = 0; i < va.length; i += 3) va[i + 2] = (Math.random() - 0.5) * 0.15;
+        gGeo.computeVertexNormals();
+        const gMat = new THREE.MeshLambertMaterial({ color: 0x152238, flatShading: true });
+        const ground = new THREE.Mesh(gGeo, gMat);
+        ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true;
+        scene.add(ground);
+
+        const grid = new THREE.GridHelper(16, 16, 0x1a3366, 0x111f38);
+        grid.position.y = 0.005;
+        scene.add(grid);
+
+        // Pillars
+        [[-6.5, 0x44ff88], [6.5, 0xff4444]].forEach(([px, pcol]) => {
+            const pGeo = new THREE.CylinderGeometry(0.22, 0.27, 4, 6);
+            const pMat = new THREE.MeshLambertMaterial({ color: 0x223355, flatShading: true });
+            const pillar = new THREE.Mesh(pGeo, pMat);
+            pillar.position.set(px, 2, -4.5); pillar.castShadow = true;
+            scene.add(pillar);
+            const top = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), pMat);
+            top.position.set(px, 4.1, -4.5);
+            scene.add(top);
+            const pl = new THREE.PointLight(pcol, 0.28, 3.5);
+            pl.position.set(px, 4.1, -4.5);
+            scene.add(pl);
+        });
+
+        // Characters
+        player = createFighter(scene, 0x33ff88, true);
+        enemy = createFighter(scene, 0xff3344, false);
+
+        // Events
+        bindControls();
+        window.addEventListener('resize', () => {
+            cam.aspect = window.innerWidth / window.innerHeight;
+            cam.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start loop
+        animate();
+    }
+
+    function bindControls() {
+        const area = document;
+        area.addEventListener('mousedown', e => onPointerDown(e.clientX, e.clientY));
+        area.addEventListener('mousemove', e => onPointerMove(e.clientX, e.clientY));
+        area.addEventListener('mouseup', () => onPointerUp());
+        area.addEventListener('touchstart', e => { e.preventDefault(); const t = e.touches[0]; onPointerDown(t.clientX, t.clientY); }, { passive: false });
+        area.addEventListener('touchmove', e => { e.preventDefault(); const t = e.touches[0]; onPointerMove(t.clientX, t.clientY); }, { passive: false });
+        area.addEventListener('touchend', e => { e.preventDefault(); onPointerUp(); }, { passive: false });
+        document.getElementById('startBtn').addEventListener('click', startGame);
+    }
+
+    function onPointerDown(x, y) {
+        if (state !== 'playing') return;
+        AudioSys.init();
+        touchStart = { x, y, time: Date.now() };
+        isLongPress = false;
+        longPressTimer = setTimeout(() => {
+            isLongPress = true;
+            fighterBlock(player, true);
+            AudioSys.play('block');
+        }, 300);
+    }
+
+    function onPointerMove(x, y) {
+        if (state !== 'playing' || !touchStart || isLongPress) return;
+        const dx = x - touchStart.x, dy = y - touchStart.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 30) {
+            clearTimeout(longPressTimer); longPressTimer = null;
+            fighterDodge(player, dx, dy);
+            AudioSys.play('dodge');
+            touchStart = null;
+        }
+    }
+
+    function onPointerUp() {
+        if (state !== 'playing') return;
+        if (isLongPress) {
+            fighterBlock(player, false);
+            clearTimeout(longPressTimer); isLongPress = false;
+            return;
+        }
+        clearTimeout(longPressTimer); longPressTimer = null;
+        if (!touchStart) return;
+        const dt = Date.now() - touchStart.time;
+        const dx = touchStart ? (document.elementFromPoint(touchStart.x, touchStart.y) ? 0 : 0) : 0;
+        // Use touchStart for delta
+        if (dt < 250) {
+            playerPunch();
+        }
+        touchStart = null;
+    }
+
+    function playerPunch() {
+        if (player.state === 'punch') return;
+        const dmg = fighterPunch(player);
+        if (dmg <= 0) return;
+        AudioSys.play('punch', dmg / 16);
+        if (player.combo > 1) AudioSys.play('combo', player.combo);
+        showCombo(player.combo, dmg);
+
+        const dist = Math.abs(player.group.position.x - enemy.group.position.x);
+        if (dist < 4.3) {
+            const actual = fighterTakeDmg(enemy, dmg);
+            updateHUD();
+            if (actual > 0) {
+                shakeAmount = 0.1;
+                showHitText(actual, true);
+                flashScreen();
+            }
+            setTimeout(enemyReact, 350 + Math.random() * 500);
+        } else {
+            showMiss();
+        }
+        checkEnd();
+    }
+
+    function enemyReact() {
+        if (state !== 'playing' || enemy.hp <= 0) return;
+        const dist = Math.abs(player.group.position.x - enemy.group.position.x);
+        const hpRatio = enemy.hp / enemy.maxHp;
+        // AI
+        let roll = Math.random();
+        let action = 'punch';
+        if (dist > 3.2 && roll > 0.35) action = 'dodge';
+        if (hpRatio < 0.35 && roll > 0.3) action = 'block';
+
+        switch (action) {
+            case 'punch': {
+                const dmg = fighterPunch(enemy);
+                if (dmg > 0) {
+                    setTimeout(() => {
+                        const d2 = Math.abs(player.group.position.x - enemy.group.position.x);
+                        if (d2 < 4.3) {
+                            const ad = fighterTakeDmg(player, dmg);
+                            updateHUD();
+                            if (ad > 0) { shakeAmount = 0.08; showHitText(ad, false); flashScreen(); }
+                        }
+                        checkEnd();
+                    }, 200);
+                }
+                AudioSys.play('punch', dmg / 16);
+                break;
+            }
+            case 'dodge': {
+                const dirs = [[-1, 0], [1, 0], [-0.5, 0.5], [0.5, -0.5]];
+                const d = dirs[Math.floor(Math.random() * dirs.length)];
+                fighterDodge(enemy, d[0], d[1]);
+                AudioSys.play('dodge');
+                break;
+            }
+            case 'block': {
+                fighterBlock(enemy, true);
+                AudioSys.play('block');
+                setTimeout(() => { if (enemy.blocking) fighterBlock(enemy, false); }, 600 + Math.random() * 400);
+                break;
+            }
+        }
+    }
+
+    function showCombo(c, dmg) {
+        const el = document.getElementById('comboPop');
+        if (c > 1) {
+            el.textContent = c + ' 连击！ -' + Math.round(dmg);
+            el.style.color = 'hsl(' + Math.min(40 + c * 10, 360) + ',100%,55%)';
+            el.style.fontSize = Math.min(34 + c * 3, 52) + 'px';
+        } else {
+            el.textContent = '出拳！ -' + Math.round(dmg);
+            el.style.color = '#FFD700'; el.style.fontSize = '34px';
+        }
+        el.classList.remove('show');
+        void el.offsetWidth;
+        el.classList.add('show');
+        clearTimeout(comboTimeout);
+        comboTimeout = setTimeout(() => el.classList.remove('show'), 1300);
+    }
+
+    function showHitText(dmg, isPlayerSide) {
+        const el = document.createElement('div');
+        el.className = 'hit-text';
+        el.textContent = '-' + Math.round(dmg);
+        el.style.left = (isPlayerSide ? 25 : 62) + Math.random() * 15 + '%';
+        el.style.top = 22 + Math.random() * 15 + '%';
+        el.style.fontSize = (dmg > 18 ? 42 : 28) + 'px';
+        el.style.color = dmg > 18 ? '#FF1100' : '#FFCC00';
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 950);
+    }
+
+    function showMiss() {
+        const el = document.getElementById('comboPop');
+        el.textContent = '未命中！'; el.style.color = '#888'; el.style.fontSize = '22px';
+        el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+        setTimeout(() => el.classList.remove('show'), 700);
+    }
+
+    function flashScreen() {
+        const el = document.getElementById('screenFlash');
+        el.style.background = 'radial-gradient(circle, rgba(255,100,50,0.18), transparent)';
+        el.style.opacity = '1';
+        setTimeout(() => { el.style.opacity = '0'; }, 100);
+    }
+
+    function updateHUD() {
+        const pp = player.hp / player.maxHp * 100;
+        const ep = enemy.hp / enemy.maxHp * 100;
+        document.getElementById('pFill').style.width = pp + '%';
+        document.getElementById('eFill').style.width = ep + '%';
+    }
+
+    function checkEnd() {
+        if (player.hp <= 0 || enemy.hp <= 0) {
+            state = 'roundEnd';
+            const an = document.getElementById('announce');
+            if (enemy.hp <= 0) {
+                an.textContent = '胜利！VICTORY!'; an.style.color = '#FFD700';
+                AudioSys.play('victory');
+                player.state = 'victory';
+            } else {
+                an.textContent = '失败... DEFEAT'; an.style.color = '#FF4444';
+                AudioSys.play('defeat');
+                enemy.state = 'victory';
+            }
+            an.classList.add('show');
+            setTimeout(() => { an.classList.remove('show'); resetRound(); }, 2600);
+        }
+    }
+
+    function resetRound() {
+        player.hp = 100; enemy.hp = 100;
+        player.combo = 0; enemy.combo = 0;
+        player.group.position.copy(player.origPos);
+        enemy.group.position.copy(enemy.origPos);
+        player.state = 'idle'; enemy.state = 'idle';
+        fighterBlock(player, false); fighterBlock(enemy, false);
+        updateHUD();
+        state = 'playing';
+    }
+
+    function startGame() {
+        AudioSys.init();
+        document.getElementById('tutorial').classList.add('hidden');
+        state = 'countdown';
+        AudioSys.startBGM();
+        const an = document.getElementById('announce');
+        let c = 3;
+        an.textContent = '准备好了吗？'; an.style.color = '#FFFFFF'; an.classList.add('show');
+        const iv = setInterval(() => {
+            c--;
+            if (c > 0) { an.textContent = c + '...'; an.style.color = '#FFD700'; }
+            else {
+                an.textContent = '开始！FIGHT!'; an.style.color = '#33ff88';
+                setTimeout(() => { an.classList.remove('show'); state = 'playing'; }, 800);
+                clearInterval(iv);
+            }
+        }, 900);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = 0.016;
+        if (state === 'playing' || state === 'roundEnd') {
+            fighterUpdate(player, dt);
+            fighterUpdate(enemy, dt);
+        }
+        // Screen shake
+        if (shakeAmount > 0) {
+            cam.position.x = (Math.random() - 0.5) * shakeAmount * 2;
+            cam.position.y = 3.6 + (Math.random() - 0.5) * shakeAmount * 2;
+            shakeAmount *= 0.88;
+            if (shakeAmount < 0.001) shakeAmount = 0;
+        }
+        if (!shakeAmount) {
+            cam.position.x += (0 - cam.position.x) * 0.08;
+            cam.position.y += (3.6 - cam.position.y) * 0.08;
+        }
+        renderer.render(scene, cam);
+    }
+
+    // Init on DOM ready
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+
+    return {};
+})();
+</script>
+</body>
+</html>
